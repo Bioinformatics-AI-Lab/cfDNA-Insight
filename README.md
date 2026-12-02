@@ -2,7 +2,7 @@
 
 Can cancer-associated cfDNA be distinguished from non-cancer cfDNA using genomic and fragmentomic features, and how much of the measured performance survives proper validation?
 
-On 33 matched case-control pairs: chromosome entropy was higher in cases in 30 of 33 pairs. The two-feature aneuploidy model reached an exploratory AUC of 0.866. The 1,193-feature model reached 0.849 using a globally fitted CNV reference. The end-motif AUC dropped from 0.894 to 0.593 in the residualization audit, which fit the adjustment across the cohort before cross-validation.
+Chromosome entropy was higher in cases in 30 of 33 matched case–control pairs. In pair-grouped nested cross-validation, the two-feature aneuploidy baseline had the highest mean AUC (0.865). The full models achieved 0.850 without CNV and 0.849 with fold-fitted CNV.
 
 ## Data
 
@@ -16,9 +16,23 @@ Per Supplementary Table 2, each pair's case and control went through the same li
 
 ## Results
 
+### Pair-grouped model comparison
+
+All three models used the same inner and outer matched-pair splits on 66 samples (33 pairs). The CNV reference was fitted on training controls inside each fold.
+
+| Model | Mean AUC | Across-repeat range (2.5th–97.5th percentile) |
+|---|---:|---:|
+| Two-feature aneuploidy baseline | 0.865 | 0.822–0.889 |
+| Full without CNV | 0.850 | 0.816–0.889 |
+| Full with fold-fitted CNV | 0.849 | 0.814–0.888 |
+
+The added features did not improve mean AUC in this cohort. The ranges summarize sensitivity to repartitioning and are not population confidence intervals. Median imputation skipped any feature with no observed training values in a given fit.
+
+### Earlier exploratory analyses
+
 Nested CV, 5 outer x 4 inner folds, 10 repeats, ridge logistic regression.
 
-The full-model AUC includes CNV features built using a reference fitted on all healthy samples, including held-out controls. The fold-safe CNV-only row rebuilds that reference in each training fold. The two-feature aneuploidy model uses no healthy reference. The current nested CV splits individual samples, so matched pairs can span folds. Treat these results as exploratory pending pair-grouped validation.
+The full-model AUC includes CNV features built using a reference fitted on all healthy samples, including held-out controls. The fold-safe CNV-only row rebuilds that reference in each training fold. The two-feature aneuploidy model uses no healthy reference. The earlier nested CV split individual samples, so matched pairs could span folds. Use the pair-grouped table above for the full-model comparison.
 
 | Feature block | Features | AUC | Band |
 |---|---:|---:|---|
@@ -228,6 +242,22 @@ results/             summary.json, confounder_audit.json,
 ```
 
 All AUCs above reproduced to three decimals on macOS/arm64 and Linux/x86-64.
+
+### Matched-pair benchmark
+
+After extracting the real cohort's features, run the three-model comparison with:
+
+```bash
+python scripts/02_train_evaluate.py --features results/features \
+    --outdir results/pair_grouped --pair-grouped-benchmark
+```
+
+The feature sample sheet must contain complete case–control pairs identified by
+`pair_id`. All three models use identical inner and outer pair splits. The
+combined CNV model rebuilds the healthy reference within each training fold.
+The table is written to `results/pair_grouped/tables/pair_grouped_benchmark.tsv`.
+The AUC bounds describe variation across CV repeats. This mode reports AUCs
+without permutation tests or an operating threshold.
 
 ## License
 
