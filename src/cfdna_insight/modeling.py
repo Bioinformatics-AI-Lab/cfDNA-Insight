@@ -31,7 +31,7 @@ from sklearn.ensemble import GradientBoostingClassifier
 from sklearn.impute import SimpleImputer
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import roc_auc_score
-from sklearn.model_selection import GridSearchCV, StratifiedKFold
+from sklearn.model_selection import GridSearchCV, KFold, StratifiedKFold
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
@@ -110,6 +110,29 @@ class CVResult:
                 **self.extra}
 
 
+def cv_splits(X, y, n_splits, seed, pair_ids=None):
+    """Split complete case–control pairs together when pair IDs are supplied."""
+    if pair_ids is None:
+        return list(StratifiedKFold(
+            n_splits=n_splits, shuffle=True, random_state=seed
+        ).split(X, y))
+
+    pair_ids = np.asarray(pair_ids)
+    if pair_ids.shape != y.shape or pd.isna(pair_ids).any():
+        raise ValueError("Every sample must have a pair_id")
+    pairs, inverse = np.unique(pair_ids, return_inverse=True)
+    counts = np.bincount(inverse)
+    cases = np.bincount(inverse, weights=y)
+    if np.any(counts != 2) or np.any(cases != 1):
+        raise ValueError("Each pair_id must have exactly one case and one control")
+    splitter = KFold(n_splits=n_splits, shuffle=True, random_state=seed)
+    return [
+        (np.flatnonzero(np.isin(inverse, train)),
+         np.flatnonzero(np.isin(inverse, test)))
+        for train, test in splitter.split(pairs)
+    ]
+
+
 def nested_cv(
     X: pd.DataFrame,
     y: np.ndarray,
@@ -119,20 +142,22 @@ def nested_cv(
     n_repeats: int = 10,
     label: str = "",
     random_state: int = RANDOM_STATE,
+    pair_ids: np.ndarray | None = None,
 ) -> CVResult:
     """Repeated stratified nested CV, returning per-repeat AUC and OOF scores."""
     X = X.copy()
+    pair_ids = None if pair_ids is None else np.asarray(pair_ids)
     aucs, oof_accum = [], np.zeros((n_repeats, len(y)))
 
     for rep in range(n_repeats):
-        outer = StratifiedKFold(n_splits=outer_folds, shuffle=True,
-                                random_state=random_state + rep)
+        seed = random_state + rep
+        outer = cv_splits(X, y, outer_folds, seed, pair_ids)
         oof = np.full(len(y), np.nan)
 
-        for train_idx, test_idx in outer.split(X, y):
+        for train_idx, test_idx in outer:
             pipe, grid = make_estimator(estimator)
-            inner = StratifiedKFold(n_splits=inner_folds, shuffle=True,
-                                    random_state=random_state + rep)
+            train_pairs = None if pair_ids is None else pair_ids[train_idx]
+            inner = cv_splits(X.iloc[train_idx], y[train_idx], inner_folds, seed, train_pairs)
             search = GridSearchCV(pipe, grid, scoring="roc_auc", cv=inner,
                                   n_jobs=1, refit=True)
             search.fit(X.iloc[train_idx], y[train_idx])
@@ -383,6 +408,7 @@ def nested_cv_foldsafe_cnv(
     n_repeats: int = 10,
     label: str = "",
     random_state: int = RANDOM_STATE,
+    pair_ids: np.ndarray | None = None,
 ) -> CVResult:
     """Nested CV with the CNV reference rebuilt per training fold.
 
@@ -396,15 +422,16 @@ def nested_cv_foldsafe_cnv(
     n_cov = coverage.shape[1]
     build = make_foldsafe_cnv_pipeline(window_arms, n_cov, estimator)
 
+    pair_ids = None if pair_ids is None else np.asarray(pair_ids)
     aucs, oof_accum = [], np.zeros((n_repeats, len(y)))
     for rep in range(n_repeats):
-        outer = StratifiedKFold(n_splits=outer_folds, shuffle=True,
-                                random_state=random_state + rep)
+        seed = random_state + rep
+        outer = cv_splits(X, y, outer_folds, seed, pair_ids)
         oof = np.full(len(y), np.nan)
-        for train_idx, test_idx in outer.split(X, y):
+        for train_idx, test_idx in outer:
             pipe, grid = build(X.shape[1])
-            inner = StratifiedKFold(n_splits=inner_folds, shuffle=True,
-                                    random_state=random_state + rep)
+            train_pairs = None if pair_ids is None else pair_ids[train_idx]
+            inner = cv_splits(X[train_idx], y[train_idx], inner_folds, seed, train_pairs)
             search = GridSearchCV(pipe, grid, scoring="roc_auc", cv=inner,
                                   n_jobs=1, refit=True)
             search.fit(X[train_idx], y[train_idx])
