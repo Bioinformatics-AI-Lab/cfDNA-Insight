@@ -43,6 +43,41 @@ def build_cnv_block(coverage: pd.DataFrame, window_arms: pd.DataFrame,
     return pd.DataFrame(rows).T
 
 
+def run_pair_grouped_benchmark(blocks, samples, order, y, args, tabdir):
+    """Compare the three models on identical outer and inner pair splits."""
+    required = {"aneuploidy", "coverage", "window_arms"}
+    missing = required - blocks.keys()
+    if missing:
+        raise ValueError(f"Pair benchmark needs feature blocks: {', '.join(sorted(missing))}")
+    if "pair_id" not in samples:
+        raise ValueError("Pair benchmark needs a sample sheet with pair_id")
+
+    pair_ids = samples["pair_id"].to_numpy()
+    if samples["pair_id"].nunique() < 6:
+        raise ValueError("Pair benchmark needs at least six complete pairs")
+    options = dict(pair_ids=pair_ids, estimator=args.estimator, n_repeats=args.n_repeats)
+    biological = [
+        key for key in ("size_summary", "size_hist", "delfi", "motif", "aneuploidy")
+        if key in blocks
+    ]
+    baseline = blocks["aneuploidy"].reindex(order)
+    without_cnv = pd.concat([blocks[key].reindex(order) for key in biological], axis=1)
+    coverage = blocks["coverage"].reindex(order)
+    arms = blocks["window_arms"].reindex(order).iloc[0]
+    evaluations = [
+        modeling.nested_cv(baseline, y, label="Aneuploidy only", **options),
+        modeling.nested_cv(without_cnv, y, label="Full without CNV", **options),
+        modeling.nested_cv_foldsafe_cnv(
+            coverage, arms, y, other=without_cnv, label="Full with fold-fitted CNV",
+            **options,
+        ),
+    ]
+    summary = pd.DataFrame([result.summary() for result in evaluations])
+    summary.insert(1, "n_pairs", len(np.unique(pair_ids)))
+    summary.to_csv(os.path.join(tabdir, "pair_grouped_benchmark.tsv"), sep="\t", index=False)
+    print(summary.to_string(index=False))
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--features", default="results/features")
@@ -64,10 +99,13 @@ def main() -> int:
     ap.add_argument("--n-repeats", type=int, default=10)
     ap.add_argument("--n-perm", type=int, default=200)
     ap.add_argument("--skip-permutation", action="store_true")
-    ap.add_argument("--cnv-fold-safe", action="store_true",
+    modes = ap.add_mutually_exclusive_group()
+    modes.add_argument("--cnv-fold-safe", action="store_true",
                     help="Also rebuild the CNV healthy reference inside each "
                          "CV fold and report it next to the precomputed "
                          "number. Slower; the gap between them is the leak.")
+    modes.add_argument("--pair-grouped-benchmark", action="store_true",
+                       help="Run only the three-model matched-pair comparison.")
     args = ap.parse_args()
 
     tabdir = os.path.join(args.outdir, "tables")
@@ -95,6 +133,10 @@ def main() -> int:
     print(f"[info] {len(order)} samples, {y.sum()} cancer, "
           f"{len(y) - y.sum()} non-cancer, "
           f"{len(np.unique(groups))} {args.grouping} group(s)")
+
+    if args.pair_grouped_benchmark:
+        run_pair_grouped_benchmark(blocks, samples, order, y, args, tabdir)
+        return 0
 
     if "coverage" in blocks and "window_arms" in blocks:
         blocks["cnv"] = build_cnv_block(
