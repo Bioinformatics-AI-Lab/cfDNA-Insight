@@ -2,7 +2,7 @@
 
 Can cancer-associated cfDNA be distinguished from non-cancer cfDNA using genomic and fragmentomic features, and how much of the measured performance survives proper validation?
 
-On 33 matched case-control pairs: chromosomal imbalance separates them, fragment length does not. A two-feature aneuploidy proxy (AUC 0.866) outperforms a 1,193-feature model (0.849). The end-motif block scores highest at 0.899 but drops to 0.593 once chromosome entropy is partialled out, so it is not an independent signal.
+On 33 matched case-control pairs: chromosome entropy was higher in cases in 30 of 33 pairs. The two-feature aneuploidy model reached an exploratory AUC of 0.866. The 1,193-feature model reached 0.849 using a globally fitted CNV reference. The end-motif AUC dropped from 0.894 to 0.593 in the residualization audit, which fit the adjustment across the cohort before cross-validation.
 
 ## Data
 
@@ -17,6 +17,8 @@ Per Supplementary Table 2, each pair's case and control went through the same li
 ## Results
 
 Nested CV, 5 outer x 4 inner folds, 10 repeats, ridge logistic regression.
+
+The full-model AUC includes CNV features built using a reference fitted on all healthy samples, including held-out controls. The fold-safe CNV-only row rebuilds that reference in each training fold. The two-feature aneuploidy model uses no healthy reference. The current nested CV splits individual samples, so matched pairs can span folds. Treat these results as exploratory pending pair-grouped validation.
 
 | Feature block | Features | AUC | Band |
 |---|---:|---:|---|
