@@ -229,6 +229,22 @@ results/             summary.json, confounder_audit.json,
 
 All AUCs above reproduced to three decimals on macOS/arm64 and Linux/x86-64.
 
+### Matched-pair benchmark
+
+After extracting the real cohort's features, run the three-model comparison with:
+
+```bash
+python scripts/02_train_evaluate.py --features results/features \
+    --outdir results/pair_grouped --pair-grouped-benchmark
+```
+
+The feature sample sheet must contain complete case–control pairs identified by
+`pair_id`. All three models use identical inner and outer pair splits. The
+combined CNV model rebuilds the healthy reference within each training fold.
+The table is written to `results/pair_grouped/tables/pair_grouped_benchmark.tsv`.
+The AUC bounds describe variation across CV repeats. This mode reports AUCs
+without permutation tests or an operating threshold.
+
 ## License
 
 Code is MIT. The data is CC-BY-4.0 and should be cited as Zhou, Zheng & Liu (2022) along with the CRAG paper. `data/raw/` is gitignored.
