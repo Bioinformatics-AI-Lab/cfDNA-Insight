@@ -656,3 +656,22 @@ def test_dose_response_reports_direction():
     from cfdna_insight.dilution import dose_response
     d = dose_response(_synthetic_series(slope=0.0017), "an_chr_entropy")
     assert d["direction"] == "increases with cancer fraction"
+
+
+def test_pair_cv_keeps_complete_pairs_and_rejects_incomplete_pairs():
+    pair_ids = np.repeat(np.arange(8), 2)
+    labels = np.tile([1, 0], 8)
+    X = pd.DataFrame({"feature": np.arange(16)})
+
+    for train, test in modeling.cv_splits(X, labels, 5, 42, pair_ids):
+        assert set(pair_ids[train]).isdisjoint(pair_ids[test])
+        assert labels[test].sum() * 2 == len(test)
+        for inner_train, inner_test in modeling.cv_splits(
+            X.iloc[train], labels[train], 4, 42, pair_ids[train]
+        ):
+            assert set(pair_ids[train[inner_train]]).isdisjoint(
+                pair_ids[train[inner_test]]
+            )
+
+    with pytest.raises(ValueError, match="exactly one case and one control"):
+        modeling.cv_splits(X.iloc[:-1], labels[:-1], 5, 42, pair_ids[:-1])
